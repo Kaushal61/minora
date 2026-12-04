@@ -503,6 +503,7 @@ public class S extends Activity {
         authTok = rawAuth.startsWith("aas_et/") ? aasToToken(email, rawAuth) : rawAuth;
         if (cfgTok.isEmpty()) uploadCfg();
         if (dfeCookie.isEmpty()) toc();
+        saveTok();
     }
 
     void checkin() throws Exception {
