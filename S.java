@@ -27,7 +27,6 @@ public class S extends Activity {
     static final int GSF_V = 240913038;
 
     static volatile S cur;
-    static volatile S cur;
     static String email, authTok, gsfId, chkTok, cfgTok, dfeCookie;
     static volatile App dlApp;
     static volatile boolean dlRun, dlPause, dlCancel;
