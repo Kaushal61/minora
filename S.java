@@ -682,8 +682,8 @@ public class S extends Activity {
                     int sf = st >>> 3, sw = st & 7;
                     if (sf == 1 && sw == 2) sp.name = s.str();
                     else if (sf == 2 && sw == 0) sp.sz = s.varint();
-                    else if (sf == 4 && sw == 2) sp.url = s.str();
-                    else if (sf == 5 && sw == 2) sp.gzUrl = s.str();
+                    else if (sf == 5 && sw == 2) sp.url = s.str();
+                    else if (sf == 6 && sw == 2) sp.gzUrl = s.str();
                     else s.skip(sw);
                 }
                 if ((sp.url != null && !sp.url.isEmpty()) || (sp.gzUrl != null && !sp.gzUrl.isEmpty())) {
@@ -977,6 +977,10 @@ public static class D extends Service {
 
                 ArrayList<DlFile> files = helper.delivery(a.pkg, vc);
                 if (files.isEmpty()) throw new IOException("Not available");
+                for (DlFile f : files) {
+                    String u = (f.url != null && !f.url.isEmpty()) ? f.url : f.gzUrl;
+                    if (u == null || !u.startsWith("http")) throw new IOException("Bad URL");
+                }
 
                 long total = 0, done = 0;
                 for (DlFile f : files) total += Math.max(0, f.sz);
