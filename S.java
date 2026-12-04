@@ -636,7 +636,7 @@ public class S extends Activity {
     }
 
     App details(String pkg) throws Exception {
-        byte[] resp = http("GET", FDFE + "details?doc=" + enc(pkg), fdfeHeaders(), null);
+        byte[] resp = fdfeGet(FDFE + "details?doc=" + enc(pkg));
         byte[] pl = payload(resp);
         if (pl == null) return null;
         PbIn in = new PbIn(pl);
@@ -685,7 +685,7 @@ public class S extends Activity {
 
         String url = FDFE + "delivery?ot=1&doc=" + enc(pkg) + "&vc=" + vc
                 + (dtok.isEmpty() ? "" : "&dtok=" + enc(dtok));
-        byte[] resp = http("GET", url, fdfeHeaders(), null);
+        byte[] resp = fdfeGet(url);
         byte[] pl = payload(resp);
         ArrayList<DlFile> out = new ArrayList<>();
         if (pl == null) return out;
