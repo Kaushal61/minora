@@ -1,0 +1,141 @@
+name: Build Mini Aurora
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Download, Debloat & Sign Aurora Store
+        run: |
+          set -e
+
+          python3 - << 'EOF'
+          import json, urllib.request, zipfile
+
+          def fetch_json(url):
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.loads(r.read().decode())
+
+          def download(url, out):
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              with urllib.request.urlopen(req, timeout=60) as r, open(out, "wb") as f:
+                  f.write(r.read())
+
+          # 1. Latest APKEditor jar
+          rel = fetch_json("https://api.github.com/repos/REAndroid/APKEditor/releases/latest")
+          jar_url = next(a["browser_download_url"] for a in rel["assets"] if a["name"].endswith(".jar"))
+          download(jar_url, "apkeditor.jar")
+
+          # 2. Latest Official Aurora Store APK (GitLab -> fallback auroraoss.com)
+          apk_url = None
+          try:
+              rels = fetch_json("https://gitlab.com/api/v4/projects/6922885/releases?per_page=3")
+              for r in rels:
+                  links = r.get("assets", {}).get("links", [])
+                  apks = [l.get("direct_asset_url") or l.get("url") for l in links if (l.get("name", "") + l.get("url", "")).lower().endswith(".apk")]
+                  pref = [u for u in apks if "preload" not in u.lower()]
+                  if pref or apks:
+                      apk_url = (pref or apks)[0]
+                      break
+          except Exception:
+              pass
+
+          for url in [u for u in (apk_url, "https://auroraoss.com/downloads/AuroraStore/Latest/latest.apk") if u]:
+              try:
+                  download(url, "orig.apk")
+                  if zipfile.is_zipfile("orig.apk"):
+                      print("Downloaded:", url)
+                      break
+              except Exception:
+                  continue
+          assert zipfile.is_zipfile("orig.apk"), "Aurora APK download failed"
+          EOF
+
+          java -Xmx4g -jar apkeditor.jar d -f -dex -i orig.apk -o dec 2>&1 | tee build.log
+
+          python3 - << 'EOF'
+          import os, re, shutil, zipfile
+
+          orig_mb = os.path.getsize("orig.apk") / (1024 * 1024)
+          val_del = abi_del = 0
+
+          # 1. Sirf 32-bit (armeabi-v7a) rakho, baaki CPU libs hatao
+          for root, dirs, _ in os.walk("dec"):
+              if os.path.basename(root) == "lib":
+                  for d in list(dirs):
+                      if d != "armeabi-v7a":
+                          shutil.rmtree(os.path.join(root, d))
+                          dirs.remove(d)
+                          abi_del += 1
+
+          # 2. 50+ extra languages hatao, sirf default + English rakho
+          for root, dirs, _ in os.walk("dec"):
+              if os.path.basename(root) != "res":
+                  continue
+              for d in list(dirs):
+                  if not d.startswith("values-"):
+                      continue
+                  q0 = d[7:].split("-")[0]
+                  is_non_en = (
+                      (re.fullmatch(r"[a-z]{2}", q0) and q0 != "en")
+                      or q0 == "fil"
+                      or (q0.startswith("b+") and not q0.startswith("b+en"))
+                  )
+                  dp = os.path.join(root, d)
+                  if is_non_en and not os.path.exists(os.path.join(dp, "public.xml")):
+                      shutil.rmtree(dp)
+                      dirs.remove(d)
+                      val_del += 1
+
+          # 3. Manifest: vmSafeMode=true (size jump rokne ke liye), allowBackup=false, ProfileInstaller off
+          mpath = "dec/AndroidManifest.xml"
+          mtxt = open(mpath, encoding="utf-8").read()
+          def patch_app(m):
+              t = m.group(0)
+              t = re.sub(r'android:allowBackup="[^"]*"', 'android:allowBackup="false"', t) if 'android:allowBackup=' in t else t[:-1] + ' android:allowBackup="false">'
+              t = re.sub(r'android:vmSafeMode="[^"]*"', 'android:vmSafeMode="true"', t) if 'android:vmSafeMode=' in t else t[:-1] + ' android:vmSafeMode="true">'
+              return t
+          mtxt = re.sub(r'<application\b[^>]*>', patch_app, mtxt, count=1, flags=re.S)
+          mtxt, p_del = re.subn(r'\s*<receiver\b[^<>]*ProfileInstallReceiver[^<>]*(?:/>|>.*?</receiver>)', '', mtxt, flags=re.S)
+          open(mpath, "w", encoding="utf-8").write(mtxt)
+
+          # Report for checking extra trim scope
+          with zipfile.ZipFile("orig.apk") as z, open("report.txt", "w", encoding="utf-8") as f:
+              f.write(f"ORIG APK: {orig_mb:.2f} MB\n")
+              f.write(f"Removed -> Non-ARM32 dirs: {abi_del} | Extra locales: {val_del} | ProfileReceiver: {p_del}\n\n")
+              f.write("=== TOP 20 FILES IN ORIG APK ===\n")
+              for zi in sorted(z.infolist(), key=lambda x: x.file_size, reverse=True)[:20]:
+                  f.write(f"{zi.compress_size/1024:7.1f} KB / {zi.file_size/1024:7.1f} KB  {zi.filename}\n")
+          EOF
+
+          java -Xmx4g -jar apkeditor.jar b -f -i dec -o raw.apk 2>&1 | tee -a build.log
+
+          BT=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          "$BT/zipalign" -p -f 4 raw.apk aligned.apk
+          keytool -genkeypair -v -keystore test.jks -storepass 123456 -keypass 123456 \
+            -alias a -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=m"
+          "$BT/apksigner" sign --ks test.jks --ks-pass pass:123456 --key-pass pass:123456 \
+            --v1-signing-enabled true --v2-signing-enabled true --out mini-aurora.apk aligned.apk
+
+          echo "FINAL MINI AURORA APK: $(du -h mini-aurora.apk | cut -f1)" >> report.txt
+          cat report.txt
+
+      - name: Upload Mini Aurora
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mini-aurora
+          if-no-files-found: ignore
+          path: |
+            mini-aurora.apk
+            report.txt
+            build.log
