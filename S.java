@@ -873,9 +873,10 @@ public class S extends Activity {
                         }
                     } else d.skip(dt & 7);
                 }
+            else if (f == 48 && w == 2) adItem = true;
             } else in.skip(w);
         }
-        if (!pkg.isEmpty() && !title.isEmpty() && !out.containsKey(pkg)) {
+        if (!adItem && !pkg.isEmpty() && !title.isEmpty() && !out.containsKey(pkg)) {
             App a = new App();
             a.name = title;
             a.pkg = pkg;
