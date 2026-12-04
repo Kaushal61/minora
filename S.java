@@ -136,7 +136,72 @@ public class S extends Activity {
 
         setContentView(root);
     }
+    
+    @Override
+    protected void onResume() {
+        super.onResume();
+        cur = this;
+        if (!dlStat.isEmpty()) status(dlStat);
+    }
 
+    void loadTok() {
+        if (authTok != null) return;
+        SharedPreferences sp = getSharedPreferences("t", MODE_PRIVATE);
+        String a = sp.getString("a", "");
+        if (!a.isEmpty()) {
+            authTok = a;
+            email = sp.getString("e", "");
+            gsfId = sp.getString("g", "");
+            chkTok = sp.getString("c", "");
+            cfgTok = sp.getString("f", "");
+            dfeCookie = sp.getString("d", "");
+        }
+    }
+
+    void saveTok() {
+        getSharedPreferences("t", MODE_PRIVATE).edit()
+                .putString("a", authTok != null ? authTok : "")
+                .putString("e", email != null ? email : "")
+                .putString("g", gsfId != null ? gsfId : "")
+                .putString("c", chkTok != null ? chkTok : "")
+                .putString("f", cfgTok != null ? cfgTok : "")
+                .putString("d", dfeCookie != null ? dfeCookie : "")
+                .apply();
+    }
+
+    void clearTok() {
+        authTok = null;
+        getSharedPreferences("t", MODE_PRIVATE).edit().clear().apply();
+    }
+
+    void startDl(App a) {
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            status("Allow Install Unknown Apps, then tap again");
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception ignored) {}
+            return;
+        }
+        if (dlApp == null || !a.pkg.equals(dlApp.pkg)) clean();
+        dlApp = a;
+        dlCancel = false;
+        dlPause = false;
+        dlRun = true;
+        startForegroundService(new Intent(this, D.class));
+    }
+
+    void cancelDl() {
+        dlCancel = true;
+        dlPause = false;
+        dlRun = false;
+        dlApp = null;
+        dlStat = "";
+        stopService(new Intent(this, D.class));
+        clean();
+        status("Cancelled");
+    }
+    
     @Override
     protected void onDestroy() {
         if (cur == this) cur = null;
