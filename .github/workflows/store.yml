@@ -1,0 +1,44 @@
+name: Build Mini Store
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build & Sign Store APK
+        run: |
+          set -e
+          BT=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          PLAT=$(ls -d "$ANDROID_HOME/platforms/android-"* | sort -V | tail -n 1)
+
+          mkdir -p build/cls src/m/s
+          cp S.java src/m/s/S.java
+
+          javac -source 8 -target 8 -bootclasspath "$PLAT/android.jar" -d build/cls src/m/s/S.java
+          "$BT/d8" --min-api 29 --lib "$PLAT/android.jar" --output build $(find build/cls -name '*.class')
+          "$BT/aapt2" link -o build/unaligned.apk -I "$PLAT/android.jar" --manifest AndroidManifest.xml
+          zip -j build/unaligned.apk build/classes.dex
+          "$BT/zipalign" -p -f 4 build/unaligned.apk build/aligned.apk
+
+          keytool -genkeypair -v -keystore test.jks -storepass 123456 -keypass 123456 \
+            -alias a -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=m"
+          "$BT/apksigner" sign --ks test.jks --ks-pass pass:123456 --key-pass pass:123456 \
+            --v1-signing-enabled true --v2-signing-enabled true --out store.apk build/aligned.apk
+
+          ls -lh store.apk
+
+      - name: Upload Store APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-apk
+          path: store.apk
