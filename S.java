@@ -1014,4 +1014,161 @@ public class S extends Activity {
             }
         }
     }
+public static class D extends Service {
+        NotificationManager nm;
+
+        @Override
+        public int onStartCommand(Intent intent, int flags, int id) {
+            nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) {
+                NotificationChannel ch = new NotificationChannel("d", "Downloads", NotificationManager.IMPORTANCE_LOW);
+                ch.setSound(null, null);
+                nm.createNotificationChannel(ch);
+            }
+            App a = dlApp;
+            if (a == null) { stopSelf(); return START_NOT_STICKY; }
+            startForeground(2, notif(a.name, "Preparing..."));
+            new Thread(() -> runDl(a)).start();
+            return START_NOT_STICKY;
+        }
+
+        Notification notif(String title, String txt) {
+            Intent open = new Intent(this, S.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent pi = PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_UPDATE_CURRENT);
+            return new Notification.Builder(this, "d")
+                    .setSmallIcon(android.R.drawable.stat_sys_download)
+                    .setContentTitle(title)
+                    .setContentText(txt)
+                    .setOnlyAlertOnce(true)
+                    .setOngoing(dlRun)
+                    .setContentIntent(pi)
+                    .build();
+        }
+
+        void upd(String title, String txt) {
+            dlStat = txt;
+            if (nm != null) nm.notify(2, notif(title, txt));
+            S s = cur;
+            if (s != null) s.status(txt);
+        }
+
+        void runDl(App a) {
+            PackageInstaller.Session ses = null;
+            int sid = -1;
+            try {
+                S helper = cur;
+                if (helper == null) { stopSelf(); return; }
+                if (authTok == null) { upd(a.name, "Connecting..."); helper.auth(); }
+                int vc = a.vc;
+                if (vc <= 0) {
+                    upd(a.name, "Checking...");
+                    App d = helper.details(a.pkg);
+                    if (d != null && d.vc > 0) vc = d.vc;
+                }
+                if (vc <= 0) throw new IOException("No version found");
+
+                ArrayList<DlFile> files = helper.delivery(a.pkg, vc);
+                if (files.isEmpty()) throw new IOException("Not available");
+
+                long total = 0, done = 0;
+                for (DlFile f : files) total += Math.max(0, f.sz);
+                File dir = getCacheDir();
+
+                byte[] buf = new byte[32768];
+                long lastUi = 0;
+                for (int i = 0; i < files.size(); i++) {
+                    if (!dlRun || dlCancel) break;
+                    DlFile f = files.get(i);
+                    File outF = new File(dir, "p" + i + ".apk");
+                    long have = outF.exists() ? outF.length() : 0;
+                    if (f.sz > 0 && have >= f.sz) { done += have; continue; }
+
+                    String u = (f.url != null && !f.url.isEmpty()) ? f.url : f.gzUrl;
+                    boolean gz = (f.url == null || f.url.isEmpty());
+                    HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(30000);
+                    c.setInstanceFollowRedirects(true);
+                    c.setRequestProperty("User-Agent", helper.finskyUa());
+                    if (f.cookie != null && !f.cookie.isEmpty()) c.setRequestProperty("Cookie", f.cookie);
+                    if (!gz && have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
+
+                    int code = c.getResponseCode();
+                    if (code >= 400) throw new IOException("DL " + code);
+                    boolean append = (!gz && have > 0 && code == 206);
+                    if (append) done += have;
+                    try (InputStream raw = c.getInputStream();
+                         InputStream in = gz ? new GZIPInputStream(raw) : raw;
+                         FileOutputStream os = new FileOutputStream(outF, append)) {
+                        int n;
+                        while (dlRun && !dlCancel && (n = in.read(buf)) > 0) {
+                            os.write(buf, 0, n);
+                            done += n;
+                            long now = System.currentTimeMillis();
+                            if (now - lastUi > 300) {
+                                lastUi = now;
+                                String p = total > 0
+                                        ? String.format(Locale.US, "%.1f / %.1f MB", done / 1048576.0, total / 1048576.0)
+                                        : mb(done);
+                                upd(a.name, p);
+                            }
+                        }
+                    } finally {
+                        c.disconnect();
+                    }
+                }
+
+                if (dlCancel) {
+                    delDir(dir);
+                    stopForeground(true);
+                    stopSelf();
+                    return;
+                }
+                if (dlPause) {
+                    upd(a.name, "Paused: " + dlStat);
+                    stopForeground(false);
+                    stopSelf();
+                    return;
+                }
+
+                upd(a.name, "Installing...");
+                PackageInstaller pi = getPackageManager().getPackageInstaller();
+                PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(
+                        PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                sp.setAppPackageName(a.pkg);
+                sid = pi.createSession(sp);
+                ses = pi.openSession(sid);
+                for (int i = 0; i < files.size(); i++) {
+                    File inF = new File(dir, "p" + i + ".apk");
+                    try (FileInputStream fis = new FileInputStream(inF);
+                         OutputStream out = ses.openWrite("p" + i + ".apk", 0, inF.length())) {
+                        int n;
+                        while ((n = fis.read(buf)) > 0) out.write(buf, 0, n);
+                        ses.fsync(out);
+                    }
+                }
+                PendingIntent piCb = PendingIntent.getBroadcast(
+                        this, sid, new Intent(this, R.class), PendingIntent.FLAG_UPDATE_CURRENT);
+                ses.commit(piCb.getIntentSender());
+                ses.close();
+                ses = null;
+                dlRun = false;
+                dlApp = null;
+                stopForeground(true);
+                stopSelf();
+            } catch (Exception e) {
+                if (ses != null) try { ses.abandon(); ses.close(); } catch (Exception ignored) {}
+                else if (sid >= 0) try { getPackageManager().getPackageInstaller().abandonSession(sid); } catch (Exception ignored) {}
+                dlRun = false;
+                dlPause = false;
+                dlApp = null;
+                delDir(getCacheDir());
+                upd(a.name, "Error: " + err(e));
+                stopForeground(true);
+                stopSelf();
+            }
+        }
+
+        @Override public IBinder onBind(Intent i) { return null; }
+    }
 }
