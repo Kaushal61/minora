@@ -35,28 +35,41 @@ jobs:
           jar_url = next(a["browser_download_url"] for a in rel["assets"] if a["name"].endswith(".jar"))
           download(jar_url, "apkeditor.jar")
 
-          # 2. Latest Official Aurora Store APK (GitLab -> fallback auroraoss.com)
-          apk_url = None
+          # 2. Latest Official Aurora Store APK (F-Droid -> GitLab)
+          urls = []
           try:
-              rels = fetch_json("https://gitlab.com/api/v4/projects/6922885/releases?per_page=3")
-              for r in rels:
-                  links = r.get("assets", {}).get("links", [])
-                  apks = [l.get("direct_asset_url") or l.get("url") for l in links if (l.get("name", "") + l.get("url", "")).lower().endswith(".apk")]
-                  pref = [u for u in apks if "preload" not in u.lower()]
-                  if pref or apks:
-                      apk_url = (pref or apks)[0]
-                      break
-          except Exception:
-              pass
+              fd = fetch_json("https://f-droid.org/api/v1/packages/com.aurora.store")
+              vc = fd.get("suggestedVersionCode") or fd["packages"][0]["versionCode"]
+              urls.append(f"https://f-droid.org/repo/com.aurora.store_{vc}.apk")
+          except Exception as e:
+              print("F-Droid err:", e)
 
-          for url in [u for u in (apk_url, "https://auroraoss.com/downloads/AuroraStore/Latest/latest.apk") if u]:
+          try:
+              import re
+              rels = fetch_json("https://gitlab.com/api/v4/projects/AuroraOSS%2FAuroraStore/releases?per_page=3")
+              for r in rels:
+                  for l in r.get("assets", {}).get("links", []):
+                      u = l.get("direct_asset_url") or l.get("url") or ""
+                      if u.lower().endswith(".apk") and "preload" not in u.lower():
+                          urls.append(u)
+                  for u in re.findall(r'https://[^\s"\')]+?\.apk', r.get("description") or ""):
+                      if "preload" not in u.lower():
+                          urls.append(u)
+                  for u in re.findall(r'/uploads/[^\s"\')]+?\.apk', r.get("description") or ""):
+                      if "preload" not in u.lower():
+                          urls.append("https://gitlab.com/AuroraOSS/AuroraStore" + u)
+          except Exception as e:
+              print("GitLab err:", e)
+
+          for url in urls:
               try:
+                  print("Trying:", url)
                   download(url, "orig.apk")
                   if zipfile.is_zipfile("orig.apk"):
                       print("Downloaded:", url)
                       break
-              except Exception:
-                  continue
+              except Exception as e:
+                  print("Failed:", url, e)
           assert zipfile.is_zipfile("orig.apk"), "Aurora APK download failed"
           EOF
 
