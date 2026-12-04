@@ -882,10 +882,8 @@ public class S extends Activity {
             }
         }
         c.disconnect();
-        if (code == 429) {
-            try { Thread.sleep(2500); } catch (InterruptedException ignored) {}
-            throw new IOException("HTTP 429 (Wait 10s & retry)");
-        }
+        if (code == 429) throw new IOException(url.contains("auroraoss") ? "Dispenser 429 (Airplane ON/OFF)" : "Play 429");
+        if (code >= 400) throw new IOException("HTTP " + code);
         if (code >= 400) throw new IOException("HTTP " + code);
         return data;
     }
