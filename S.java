@@ -27,7 +27,15 @@ public class S extends Activity {
     static final int GSF_V = 240913038;
 
     static volatile S cur;
+    static volatile S cur;
     static String email, authTok, gsfId, chkTok, cfgTok, dfeCookie;
+    static volatile App dlApp;
+    static volatile boolean dlRun, dlPause, dlCancel;
+    static volatile String dlStat = "";
+    final Handler ui = new Handler(Looper.getMainLooper());
+    Runnable tapTask;
+    long lastTap;
+    String lastTapPkg = "";
 
     EditText q;
     TextView st;
@@ -52,7 +60,8 @@ public class S extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         cur = this;
-        clean();
+        loadTok();
+        if (!dlRun && !dlPause) clean();
 
         int p = (int) (12 * getResources().getDisplayMetrics().density);
         LinearLayout root = new LinearLayout(this);
@@ -94,11 +103,33 @@ public class S extends Activity {
             }
         };
         lv.setAdapter(ad);
-        lv.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-            @Override
-            public void onItemClick(AdapterView<?> par, View v, int pos, long id) {
-                if (!busy && pos >= 0 && pos < items.size()) doInstall(items.get(pos));
+        lv.setOnItemClickListener((par, v, pos, id) -> {
+            if (pos < 0 || pos >= items.size()) return;
+            App a = items.get(pos);
+            long now = System.currentTimeMillis();
+            if (dlApp != null && a.pkg.equals(dlApp.pkg)) {
+                if (now - lastTap < 350 && a.pkg.equals(lastTapPkg)) {
+                    if (tapTask != null) ui.removeCallbacks(tapTask);
+                    lastTap = 0;
+                    cancelDl();
+                } else {
+                    lastTap = now;
+                    lastTapPkg = a.pkg;
+                    if (tapTask != null) ui.removeCallbacks(tapTask);
+                    tapTask = () -> {
+                        if (dlRun) {
+                            dlPause = true;
+                            dlRun = false;
+                            status("Paused: " + dlStat);
+                        } else if (dlPause) {
+                            startDl(a);
+                        }
+                    };
+                    ui.postDelayed(tapTask, 350);
+                }
+                return;
             }
+            if (!busy && !dlRun) startDl(a);
         });
         root.addView(lv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
