@@ -24,7 +24,7 @@ jobs:
           mkdir -p build/cls src/m/s
           cp S.java src/m/s/S.java
 
-          javac -source 8 -target 8 -bootclasspath "$PLAT/android.jar" -d build/cls src/m/s/S.java
+          javac -source 8 -target 8 -classpath "$PLAT/android.jar" -d build/cls src/m/s/S.java 
           "$BT/d8" --min-api 29 --lib "$PLAT/android.jar" --output build $(find build/cls -name '*.class')
           "$BT/aapt2" link -o build/unaligned.apk -I "$PLAT/android.jar" --manifest AndroidManifest.xml
           zip -j build/unaligned.apk build/classes.dex
