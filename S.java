@@ -898,6 +898,17 @@ public class S extends Activity {
                 Intent ci = i.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (ci != null) {
                     ci.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm != null) {
+                        PendingIntent pi = PendingIntent.getActivity(c, 3, ci, PendingIntent.FLAG_UPDATE_CURRENT);
+                        nm.notify(3, new Notification.Builder(c, "d")
+                                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                                .setContentTitle("Tap to install")
+                                .setContentText("Download ready")
+                                .setAutoCancel(true)
+                                .setContentIntent(pi)
+                                .build());
+                    }
                     try {
                         c.startActivity(ci);
                     } catch (Exception e) {
