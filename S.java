@@ -28,6 +28,7 @@ public class S extends Activity {
 
     static volatile S cur;
     static String email, authTok, gsfId, chkTok, cfgTok, dfeCookie;
+    static volatile long lastAuth;
     static volatile App dlApp;
     static volatile boolean dlRun, dlPause, dlCancel;
     static volatile String dlStat = "";
@@ -246,7 +247,7 @@ public class S extends Activity {
             try {
                 if (authTok == null) {
                     status("Connecting...");
-                    auth();
+                    try { auth(); } catch (Exception ignored) {}
                 }
                 status("Searching...");
                 ArrayList<App> res = search(term);
@@ -391,6 +392,7 @@ public class S extends Activity {
     // ---- Anonymous Auth + Google Play Checkin/TOC ----
 
     void auth() throws Exception {
+        lastAuth = System.currentTimeMillis();
         byte[] dj = propsJson().toString().getBytes(StandardCharsets.UTF_8);
         Map<String, String> h = new HashMap<>();
         h.put("User-Agent", "com.aurora.store-4.6.4-67");
