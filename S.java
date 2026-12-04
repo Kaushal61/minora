@@ -684,7 +684,6 @@ public class S extends Activity {
         }
         return new ArrayList<>(map.values());
     }
-    }
 
     App details(String pkg) throws Exception {
         byte[] resp = fdfeGet(FDFE + "details?doc=" + enc(pkg));
