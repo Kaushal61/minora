@@ -561,20 +561,74 @@ public class S extends Activity {
 
     // ---- Search, Details & Delivery ----
 
-    ArrayList<App> search(String term) throws Exception {
-        byte[] resp;
+    boolean isAuthErr(Exception e) {
+        String m = e.getMessage();
+        return m != null && (m.contains("401") || m.contains("403") || m.contains("429"));
+    }
+
+    byte[] fdfeGet(String url) throws Exception {
         try {
-            resp = http("GET", FDFE + "search?c=3&q=" + enc(term), fdfeHeaders(), null);
+            return http("GET", url, fdfeHeaders(), null);
         } catch (IOException e) {
-            if (e.getMessage() != null && (e.getMessage().contains("401") || e.getMessage().contains("403"))) {
+            if (isAuthErr(e) && System.currentTimeMillis() - lastAuth >= 60000) {
                 clearTok();
                 auth();
-                resp = http("GET", FDFE + "search?c=3&q=" + enc(term), fdfeHeaders(), null);
-            } else throw e;
+                return http("GET", url, fdfeHeaders(), null);
+            }
+            throw e;
         }
+    }
+
+    ArrayList<App> webSearch(String term) throws Exception {
+        Map<String, String> h = new HashMap<>();
+        h.put("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
+        h.put("Accept-Language", "en-US,en;q=0.9");
+        String html = new String(http("GET",
+                "https://play.google.com/store/search?q=" + enc(term) + "&c=apps&hl=en&gl=in", h, null),
+                StandardCharsets.UTF_8);
         LinkedHashMap<String, App> map = new LinkedHashMap<>();
-        parseWrapper(resp, map);
-        if (map.isEmpty() && term.contains(".") && !term.contains(" ")) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("<a[^>]*href=\"/store/apps/details\\?id=([a-zA-Z0-9_]+(?:\\.[a-zA-Z0-9_]+)+)(?:&[^\"]*)?\"[^>]*>(.*?)</a>",
+                        java.util.regex.Pattern.DOTALL)
+                .matcher(html);
+        while (m.find()) {
+            String pkg = m.group(1);
+            if (!map.containsKey(pkg) && map.size() >= 25) continue;
+            String raw = m.group(2).replaceAll("<[^>]+>", "\n");
+            String name = "";
+            for (String line : raw.split("\n")) {
+                String s = line.trim();
+                if (s.length() < 2 || s.equalsIgnoreCase("star") || s.equalsIgnoreCase("free")
+                        || s.equalsIgnoreCase("installed") || s.matches("[0-9.,+]+")) continue;
+                name = s.replace("&amp;", "&").replace("&#39;", "'").replace("&#x27;", "'").replace("&quot;", "\"");
+                break;
+            }
+            App ex = map.get(pkg);
+            if (ex == null) {
+                App a = new App();
+                a.pkg = pkg;
+                a.name = name.isEmpty() ? pkg : name;
+                map.put(pkg, a);
+            } else if (ex.name.equals(pkg) && !name.isEmpty()) {
+                ex.name = name;
+            }
+        }
+        return new ArrayList<>(map.values());
+    }
+
+    ArrayList<App> search(String term) throws Exception {
+        LinkedHashMap<String, App> map = new LinkedHashMap<>();
+        if (authTok != null) {
+            try {
+                byte[] resp = fdfeGet(FDFE + "search?c=3&q=" + enc(term));
+                parseWrapper(resp, map);
+            } catch (Exception ignored) {}
+        }
+        if (map.isEmpty()) {
+            ArrayList<App> web = webSearch(term);
+            for (App a : web) map.put(a.pkg, a);
+        }
+        if (map.isEmpty() && term.contains(".") && !term.contains(" ") && authTok != null) {
             App d = details(term);
             if (d != null) map.put(d.pkg, d);
         }
