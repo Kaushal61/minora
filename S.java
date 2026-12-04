@@ -851,6 +851,7 @@ public class S extends Activity {
         long sz = 0;
         ArrayList<byte[]> kids = new ArrayList<>();
         PbIn in = new PbIn(data);
+        boolean adItem = false;
         int t;
         while ((t = in.tag()) != 0) {
             int f = t >>> 3, w = t & 7;
