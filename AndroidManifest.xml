@@ -27,10 +27,11 @@
         </activity>
 
         <receiver
-            <service
-            android:name=".S$D"
-            android:exported="false" />
             android:name=".S$R"
+            android:exported="false" />
+
+        <service
+            android:name=".S$D"
             android:exported="false" />
     </application>
 </manifest>
