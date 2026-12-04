@@ -65,12 +65,15 @@ public class S extends Activity {
         q.setInputType(InputType.TYPE_CLASS_TEXT);
         q.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         q.setPadding(p, p, p, p);
-        q.setOnEditorActionListener((v, act, ev) -> {
-            if (act == EditorInfo.IME_ACTION_SEARCH || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
-                doSearch();
-                return true;
+        q.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int act, KeyEvent ev) {
+                if (act == EditorInfo.IME_ACTION_SEARCH || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                    doSearch();
+                    return true;
+                }
+                return false;
             }
-            return false;
         });
         root.addView(q);
 
@@ -91,8 +94,11 @@ public class S extends Activity {
             }
         };
         lv.setAdapter(ad);
-        lv.setOnItemClickListener((par, v, pos, id) -> {
-            if (!busy && pos >= 0 && pos < items.size()) doInstall(items.get(pos));
+        lv.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(AdapterView<?> par, View v, int pos, long id) {
+                if (!busy && pos >= 0 && pos < items.size()) doInstall(items.get(pos));
+            }
         });
         root.addView(lv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
