@@ -658,7 +658,7 @@ public class S extends Activity {
             resp = http("GET", FDFE + "search?c=3&q=" + enc(term), fdfeHeaders(), null);
         } catch (IOException e) {
             if (e.getMessage() != null && (e.getMessage().contains("401") || e.getMessage().contains("403"))) {
-                authTok = null;
+                clearTok();
                 auth();
                 resp = http("GET", FDFE + "search?c=3&q=" + enc(term), fdfeHeaders(), null);
             } else throw e;
