@@ -135,6 +135,23 @@ public class S extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
+        handleIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        handleIntent(i);
+    }
+
+    void handleIntent(Intent i) {
+        if (i == null || i.getData() == null) return;
+        String id = i.getData().getQueryParameter("id");
+        if (id != null && !id.trim().isEmpty()) {
+            q.setText(id.trim());
+            doSearch();
+        }
     }
     
     @Override
@@ -618,21 +635,55 @@ public class S extends Activity {
 
     ArrayList<App> search(String term) throws Exception {
         LinkedHashMap<String, App> map = new LinkedHashMap<>();
+        if (term.matches("[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+")) {
+            if (authTok != null) {
+                try {
+                    App d = details(term);
+                    if (d != null) { map.put(d.pkg, d); return new ArrayList<>(map.values()); }
+                } catch (Exception ignored) {}
+            }
+            App f = new App();
+            f.pkg = term;
+            f.name = term;
+            map.put(f.pkg, f);
+            return new ArrayList<>(map.values());
+        }
+        if (term.length() >= 3 && authTok != null) {
+            String low = term.toLowerCase(Locale.US);
+            PackageManager pm = getPackageManager();
+            ArrayList<String> sys = new ArrayList<>();
+            for (ApplicationInfo ai : pm.getInstalledApplications(PackageManager.MATCH_UNINSTALLED_PACKAGES)) {
+                if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0) continue;
+                String lbl = String.valueOf(pm.getApplicationLabel(ai)).toLowerCase(Locale.US);
+                if (lbl.contains(low) || ai.packageName.toLowerCase(Locale.US).contains(low)) {
+                    if (ai.packageName.startsWith("com.google.") || ai.packageName.startsWith("com.android."))
+                        sys.add(0, ai.packageName);
+                    else sys.add(ai.packageName);
+                }
+            }
+            int tries = 0;
+            for (String p : sys) {
+                if (tries >= 3) break;
+                tries++;
+                try {
+                    App d = details(p);
+                    if (d != null) map.put(d.pkg, d);
+                } catch (Exception ignored) {}
+            }
+        }
+        boolean ok = false;
         if (authTok != null) {
             try {
                 byte[] resp = fdfeGet(FDFE + "search?c=3&q=" + enc(term));
                 parseWrapper(resp, map);
+                ok = true;
             } catch (Exception ignored) {}
         }
-        if (map.isEmpty()) {
-            ArrayList<App> web = webSearch(term);
-            for (App a : web) map.put(a.pkg, a);
-        }
-        if (map.isEmpty() && term.contains(".") && !term.contains(" ") && authTok != null) {
-            App d = details(term);
-            if (d != null) map.put(d.pkg, d);
+        if (!ok) {
+            for (App a : webSearch(term)) if (!map.containsKey(a.pkg)) map.put(a.pkg, a);
         }
         return new ArrayList<>(map.values());
+    }
     }
 
     App details(String pkg) throws Exception {
