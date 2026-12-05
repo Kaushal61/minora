@@ -648,27 +648,61 @@ public class S extends Activity {
             map.put(f.pkg, f);
             return new ArrayList<>(map.values());
         }
-        if (term.length() >= 3 && authTok != null) {
-            String low = term.toLowerCase(Locale.US);
+        if (term.length() >= 3) {
+            String[] ws = term.toLowerCase(Locale.US).split("\\s+");
+            LinkedHashMap<String, String> cand = new LinkedHashMap<>();
+            HashSet<String> known = new HashSet<>();
+            String[][] hidden = {
+                {"Android System WebView", "com.google.android.webview"},
+                {"Trichrome Library", "com.google.android.trichromelibrary"},
+                {"Google Play services", "com.google.android.gms"},
+                {"Google Play Store", "com.android.vending"},
+                {"Google Services Framework (GSF)", "com.google.android.gsf"},
+                {"Google Partner Setup", "com.google.android.partnersetup"},
+                {"Carrier Services", "com.google.android.ims"},
+                {"Speech Services by Google", "com.google.android.tts"},
+                {"Android Accessibility Suite", "com.google.android.marvin.talkback"},
+                {"Android System Intelligence", "com.google.android.as"},
+                {"Android Auto", "com.google.android.projection.gearhead"},
+                {"Android System SafetyCore", "com.google.android.safetycore"},
+                {"Digital Wellbeing", "com.google.android.apps.wellbeing"},
+                {"Google Chrome", "com.android.chrome"}
+            };
+            for (String[] h : hidden) {
+                String hay = (h[0] + " " + h[1]).toLowerCase(Locale.US);
+                boolean all = true;
+                for (String w : ws) if (!hay.contains(w)) { all = false; break; }
+                if (all) { cand.put(h[1], h[0]); known.add(h[1]); }
+            }
             PackageManager pm = getPackageManager();
-            ArrayList<String> sys = new ArrayList<>();
-            for (ApplicationInfo ai : pm.getInstalledApplications(PackageManager.MATCH_UNINSTALLED_PACKAGES)) {
-                if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0) continue;
-                String lbl = String.valueOf(pm.getApplicationLabel(ai)).toLowerCase(Locale.US);
-                if (lbl.contains(low) || ai.packageName.toLowerCase(Locale.US).contains(low)) {
-                    if (ai.packageName.startsWith("com.google.") || ai.packageName.startsWith("com.android."))
-                        sys.add(0, ai.packageName);
-                    else sys.add(ai.packageName);
+            for (ApplicationInfo ai : pm.getInstalledApplications(
+                    PackageManager.MATCH_UNINSTALLED_PACKAGES | PackageManager.MATCH_DISABLED_COMPONENTS)) {
+                String lbl = String.valueOf(pm.getApplicationLabel(ai));
+                String hay = (lbl + " " + ai.packageName).toLowerCase(Locale.US);
+                boolean all = true;
+                for (String w : ws) if (!hay.contains(w)) { all = false; break; }
+                if (all) {
+                    String p = ai.packageName.equals("com.android.webview") ? "com.google.android.webview" : ai.packageName;
+                    if (!cand.containsKey(p)) cand.put(p, lbl);
                 }
             }
             int tries = 0;
-            for (String p : sys) {
-                if (tries >= 3) break;
+            for (Map.Entry<String, String> e : cand.entrySet()) {
+                if (tries >= 4) break;
                 tries++;
-                try {
-                    App d = details(p);
-                    if (d != null) map.put(d.pkg, d);
-                } catch (Exception ignored) {}
+                String p = e.getKey();
+                App d = null;
+                if (authTok != null) {
+                    try { d = details(p); } catch (Exception ignored) {}
+                }
+                if (d != null) {
+                    map.put(d.pkg, d);
+                } else if (known.contains(p)) {
+                    App f = new App();
+                    f.pkg = p;
+                    f.name = e.getValue();
+                    map.put(p, f);
+                }
             }
         }
         boolean ok = false;
@@ -699,7 +733,7 @@ public class S extends Activity {
                 while ((dt = dr.tag()) != 0) {
                     if ((dt >>> 3) == 4 && (dt & 7) == 2) {
                         LinkedHashMap<String, App> m = new LinkedHashMap<>();
-                        parseItem(dr.bytes(), m);
+                        parseItem(dr.bytes(), m, false);
                         if (!m.isEmpty()) return m.values().iterator().next();
                     } else dr.skip(dt & 7);
                 }
@@ -707,7 +741,6 @@ public class S extends Activity {
         }
         return null;
     }
-
     ArrayList<DlFile> delivery(String pkg, int vc) throws Exception {
         String dtok = "";
         try {
@@ -859,7 +892,11 @@ public class S extends Activity {
     }
 
     static void parseItem(byte[] data, LinkedHashMap<String, App> out) {
-        String title = "", pkg = "";
+        parseItem(data, out, true);
+    }
+
+    static void parseItem(byte[] data, LinkedHashMap<String, App> out, boolean filterAds) {
+        String title = "", pkg = "", id = "";
         int vc = 0;
         long sz = 0;
         ArrayList<byte[]> kids = new ArrayList<>();
@@ -868,7 +905,8 @@ public class S extends Activity {
         int t;
         while ((t = in.tag()) != 0) {
             int f = t >>> 3, w = t & 7;
-            if (f == 5 && w == 2) title = in.str();
+            if (f == 1 && w == 2) id = in.str();
+            else if (f == 5 && w == 2) title = in.str();
             else if (f == 11 && w == 2) kids.add(in.bytes());
             else if (f == 13 && w == 2) {
                 PbIn d = new PbIn(in.bytes());
@@ -890,7 +928,8 @@ public class S extends Activity {
             else if (f == 48 && w == 2) adItem = true;
             else in.skip(w);
         }
-        if (!adItem && !pkg.isEmpty() && !title.isEmpty() && !out.containsKey(pkg)) {
+        if (pkg.isEmpty() && !filterAds && id.contains(".")) pkg = id;
+        if ((!filterAds || !adItem) && !pkg.isEmpty() && !title.isEmpty() && !out.containsKey(pkg)) {
             App a = new App();
             a.name = title;
             a.pkg = pkg;
@@ -898,7 +937,7 @@ public class S extends Activity {
             a.sz = sz;
             out.put(pkg, a);
         }
-        for (byte[] k : kids) parseItem(k, out);
+        for (byte[] k : kids) parseItem(k, out, filterAds);
     }
 
     // ---- HTTP & Minimal Protobuf Wire Codec ----
